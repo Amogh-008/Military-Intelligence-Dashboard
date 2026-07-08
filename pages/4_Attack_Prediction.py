@@ -1,29 +1,45 @@
 import os
-import pickle
 import sys
 
 import pandas as pd
 import streamlit as st
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.preprocessing import LabelEncoder
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from utils.data_loader import load_data
 
 st.set_page_config(page_title="Attack Prediction", page_icon="🎯", layout="wide")
 st.title("🎯 Attack Type Prediction")
 
-MODEL_PATH = "models/attack_prediction_model.pkl"
-FEAT_ENC_PATH = "models/feature_encoders.pkl"
-TARGET_ENC_PATH = "models/target_encoder.pkl"
+df = load_data()
 
-if not (os.path.exists(MODEL_PATH) and os.path.exists(FEAT_ENC_PATH) and os.path.exists(TARGET_ENC_PATH)):
-    st.error("Model not found. Run `python train_attack_model.py` from the project root first.")
-    st.stop()
+FEATURES = ["country", "region", "target_type", "weapon_type", "year", "month"]
 
-with open(MODEL_PATH, "rb") as f:
-    model = pickle.load(f)
-with open(FEAT_ENC_PATH, "rb") as f:
-    feature_encoders = pickle.load(f)
-with open(TARGET_ENC_PATH, "rb") as f:
-    target_encoder = pickle.load(f)
+
+@st.cache_resource(show_spinner="Training attack-type model (first run only)...")
+def train_attack_model(data: pd.DataFrame):
+    d = data.copy()
+    if "month" not in d.columns:
+        d["month"] = 1  # fallback if month wasn't loaded for some reason
+    d = d[FEATURES + ["attack_type"]].dropna()
+
+    encoders = {}
+    d_enc = d.copy()
+    for col in ["country", "region", "target_type", "weapon_type"]:
+        le = LabelEncoder()
+        d_enc[col] = le.fit_transform(d_enc[col].astype(str))
+        encoders[col] = le
+
+    target_le = LabelEncoder()
+    d_enc["attack_type"] = target_le.fit_transform(d_enc["attack_type"].astype(str))
+
+    clf = RandomForestClassifier(n_estimators=150, max_depth=18, random_state=42, n_jobs=-1)
+    clf.fit(d_enc[FEATURES], d_enc["attack_type"])
+    return clf, encoders, target_le
+
+
+model, feature_encoders, target_encoder = train_attack_model(df)
 
 st.write("Enter incident context to predict the most likely **attack type**.")
 

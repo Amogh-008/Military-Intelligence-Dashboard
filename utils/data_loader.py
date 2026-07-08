@@ -2,12 +2,24 @@
 utils/data_loader.py
 Loads and standardizes the Global Terrorism Database (GTD) CSV so every
 page in the app can rely on the same clean column names.
+
+If the CSV isn't present locally (e.g. on Streamlit Cloud, where the file
+is too large to commit to GitHub), it is downloaded once from DATA_URL
+and cached on disk for the life of the container.
 """
 
+import os
+
 import pandas as pd
+import requests
 import streamlit as st
 
 DATA_PATH = "data/globalterrorism.csv"
+
+# Direct download link to a GitHub Release asset (or any other direct-download
+# host). Only used as a fallback if DATA_PATH doesn't already exist locally.
+# Replace with your own release asset URL.
+DATA_URL = "https://github.com/Amogh-008/Military-Intelligence-Dashboard/releases/download/v1.0-data/globalterrorism.csv"
 
 # Maps raw GTD column names -> clean names used throughout the app
 RENAME_MAP = {
@@ -32,9 +44,31 @@ RENAME_MAP = {
 }
 
 
+def _ensure_data_downloaded(path: str = DATA_PATH, url: str = DATA_URL) -> None:
+    """Download the dataset if it isn't already on disk."""
+    if os.path.exists(path) and os.path.getsize(path) > 0:
+        return
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with st.spinner("Downloading dataset (first run only, ~150MB)..."):
+        resp = requests.get(url, stream=True, timeout=60)
+        resp.raise_for_status()
+        tmp_path = path + ".part"
+        with open(tmp_path, "wb") as f:
+            for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    f.write(chunk)
+        os.replace(tmp_path, path)  # atomic rename once fully downloaded
+
+
 @st.cache_data(show_spinner="Loading terrorism dataset...")
 def load_data(path: str = DATA_PATH) -> pd.DataFrame:
-    df = pd.read_csv(path, encoding="latin1", low_memory=False)
+    _ensure_data_downloaded(path)
+
+    # Only read the columns we actually use — cuts memory use dramatically
+    # since the raw GTD file has 135 columns and we only need ~17.
+    usecols = list(RENAME_MAP.keys())
+    df = pd.read_csv(path, encoding="latin1", low_memory=False, usecols=lambda c: c in usecols)
 
     # IMPORTANT: select the raw source columns BEFORE renaming. The GTD file
     # has both numeric-code columns (e.g. "country") and text columns
