@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+env/
+
+# Dataset (too large for git — keep it local, document in README instead)
+data/*.csv
+
+# Trained models (regenerate with train_attack_model.py, or use Git LFS if you want to track them)
+models/*.pkl
+
+# Streamlit
+.streamlit/secrets.toml
+
+# OS / editor junk
+.DS_Store
+.vscode/
+*.log
